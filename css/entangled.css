@@ -1,5 +1,31 @@
 /* Entangled — a printed plate, seen through many windows. */
 
+/* Type, self-hosted (SIL Open Font License, see fonts/). Latin subsets. */
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 300 400;
+  font-display: swap;
+  src: url('../fonts/newsreader-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/newsreader-roman-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   /* Colour (OKLCH): warm paper, warm ink-black, one ink per window. */
   --paper: oklch(0.935 0.016 85);
@@ -9,6 +35,8 @@
   --hair-strong: oklch(0.24 0.012 60 / 0.55);
   --ink-self: #2c5bd4;
   --focus: var(--ink-self);
+  --overprint: multiply;
+  color-scheme: light;
 
   /* Type */
   --serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -30,6 +58,19 @@
   --d-reveal: 1100ms;
 }
 
+/* Night print: pale inks screened onto warm charcoal card. Body text is not
+   pure white; the dark stock should still read as paper. */
+:root[data-print='night'] {
+  --paper: oklch(0.215 0.005 60);
+  --text: oklch(0.9 0.014 82);
+  --text-muted: oklch(0.7 0.014 75);
+  --hair: oklch(0.9 0.014 82 / 0.22);
+  --hair-strong: oklch(0.9 0.014 82 / 0.46);
+  --ink-self: #84aafd;
+  --overprint: screen;
+  color-scheme: dark;
+}
+
 *,
 *::before,
 *::after { box-sizing: border-box; }
@@ -41,6 +82,7 @@ body {
   overflow: hidden;
   background: var(--paper);
   color: var(--text);
+  transition: background-color var(--d-ui) var(--ease-in-out-quart), color var(--d-ui) var(--ease-in-out-quart);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -61,6 +103,11 @@ body {
   transition: opacity 700ms var(--ease-out-expo);
 }
 .is-ready #field { opacity: 1; }
+/* Changing stock: the print lifts off, the paper changes, the print returns. */
+.is-ready.is-swapping #field {
+  opacity: 0;
+  transition: opacity 200ms var(--ease-in-out-quart);
+}
 
 /* ---------------------------------------------------------------------- */
 /* Sheet furniture: crop marks and registration target                     */
@@ -103,7 +150,7 @@ body {
   left: 50%;
   translate: -50% 0;
   overflow: visible;
-  mix-blend-mode: multiply;
+  mix-blend-mode: var(--overprint);
   opacity: 0;
   transition: opacity var(--d-reveal) var(--ease-out-expo) 300ms;
 }
@@ -248,7 +295,7 @@ body {
   margin: 0 0.32em 0 0.08em;
   border-radius: 50%;
   background: var(--swatch);
-  mix-blend-mode: multiply;
+  mix-blend-mode: var(--overprint);
   vertical-align: 0.04em;
 }
 
@@ -269,6 +316,41 @@ body {
   background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat;
 }
 .inks .swatch { width: 7px; height: 7px; margin: 0 6px 0 0; }
+.inks li[data-resting] { opacity: 0.55; }
+
+/* Plate number and its link */
+.plate__share dd { grid-column: 1 / -1; padding-top: var(--s-1); }
+.copy {
+  appearance: none;
+  border: 0;
+  background: linear-gradient(currentColor, currentColor) 0 100% / 100% 1px no-repeat;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--text-muted);
+  padding: 0 0 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color var(--d-micro) var(--ease-out-expo), background-size var(--d-ui) var(--ease-out-expo);
+}
+/* Bigger hit area without moving the type. */
+.copy { position: relative; }
+.copy::after { content: ''; position: absolute; inset: -12px -8px; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.copy[data-state='done'] { color: var(--ink-self); }
+.copy[data-state='done']::before { content: '\2713\00a0'; }
+.copy:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.copy:active { opacity: 0.6; }
 
 /* Controls */
 
@@ -321,6 +403,28 @@ body {
   background-position: 0 100%;
 }
 .ctl[aria-pressed='true'] [data-label] { color: var(--ink-self); }
+
+/* Recording: a small ink dot that breathes while the clip runs. */
+.rec-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  transition: opacity var(--d-micro) var(--ease-out-expo), background-color var(--d-micro) var(--ease-out-expo);
+}
+.ctl--record[aria-pressed='true'] { color: var(--ink-self); }
+.ctl--record[aria-pressed='true'] .rec-dot {
+  opacity: 1;
+  animation: rec-breathe 1600ms var(--ease-in-out-quart) infinite alternate;
+}
+.ctl--record .ctl__label { font-variant-numeric: tabular-nums; }
+.ctl:disabled { color: var(--text-muted); cursor: default; }
+.ctl:disabled kbd { display: none; }
+@keyframes rec-breathe {
+  from { opacity: 1; }
+  to { opacity: 0.25; }
+}
 .ctl:active .ctl__label { opacity: 0.6; }
 .ctl:focus-visible {
   outline: 1px solid var(--focus);
@@ -329,12 +433,15 @@ body {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .ctl:hover .ctl__label {
+  .ctl:not(:disabled):hover .ctl__label {
     background-size: 100% 1px;
     background-position: 0 100%;
   }
   .ctl--primary:hover .ctl__arrow { translate: 2px -2px; }
   .byline a:hover { background-size: 0 1px; background-position: 100% 100%; }
+  .copy:hover { color: var(--text); background-size: 0 1px; background-position: 100% 100%; }
+  /* A fine pointer does not need 44px rows; keep the stack compact. */
+  .ctl { min-height: 32px; padding: 6px 0; }
 }
 
 .controls,
@@ -362,6 +469,12 @@ body {
 .notes-hidden .ctl--notes:hover,
 .notes-hidden .ctl--notes:focus-visible { opacity: 1; }
 
+/* ?clean: nothing but the sheet, for capture. */
+.is-clean .notes,
+.is-clean .sheet { display: none; }
+.is-clean,
+.is-clean body { cursor: none; }
+
 .noscript {
   position: fixed;
   inset: auto 0 40% 0;
@@ -388,11 +501,14 @@ body {
   .caption { max-width: none; }
   .controls {
     flex-direction: row;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     align-items: center;
-    margin-top: var(--s-3);
-    gap: var(--s-3);
+    margin-top: var(--s-2);
+    gap: 0 var(--s-5);
   }
+  .ctl--primary { flex-basis: 100%; }
+  .ctl { min-height: 40px; padding: 8px 0; }
   .ctl kbd { display: none; }
   .reg { display: none; }
 }
@@ -411,5 +527,6 @@ body {
     animation-delay: 0ms !important;
   }
   .caption.is-in { animation: none; }
+  .ctl--record[aria-pressed='true'] .rec-dot { animation: none; }
   #field { transition: opacity 400ms linear !important; }
 }

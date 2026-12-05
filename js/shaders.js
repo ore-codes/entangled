@@ -13,10 +13,13 @@ const common = /* glsl */ `
   }
 `;
 
-// Printed dot: crisp-ish edge, a little tooth from the paper, multiplied onto
-// whatever is below it.
+// Printed dot: crisp-ish edge, a little tooth from the paper. On day paper
+// the dot is multiplied onto whatever is below it (blend: dst * src). On night
+// paper it is screened on (blend: src + dst * (1 - src)), so pale inks lift the
+// dark stock without ever glowing past white.
 const dotFragment = /* glsl */ `
   ${common}
+  uniform float uNight;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vSeed;
@@ -27,7 +30,7 @@ const dotFragment = /* glsl */ `
     float edge = 1.0 - smoothstep(0.28, 0.5, r);
     float tooth = hash12(floor(gl_FragCoord.xy) + vSeed * 97.0);
     float a = clamp(vAlpha * edge * (0.72 + 0.28 * tooth), 0.0, 1.0);
-    gl_FragColor = vec4(mix(vec3(1.0), vColor, a), 1.0);
+    gl_FragColor = uNight > 0.5 ? vec4(vColor * a, 1.0) : vec4(mix(vec3(1.0), vColor, a), 1.0);
   }
 `;
 
@@ -49,6 +52,10 @@ export const orbVertex = /* glsl */ `
   uniform vec2 uTilt;
   uniform float uPhase;
   uniform vec3 uPointer;
+  uniform float uNucleus;
+  uniform float uFade;
+  uniform float uWeight;
+  uniform float uNight;
 
   attribute vec4 aSeed;
   attribute float aLayer;
@@ -60,6 +67,11 @@ export const orbVertex = /* glsl */ `
   vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
   vec3 rotX(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
   vec3 rotZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
+
+  int bandIndex(float band, float jitter, float count) {
+    float b = band * count + (jitter - 0.5) * 0.9;
+    return int(clamp(floor(b), 0.0, count - 1.0));
+  }
 
   void main() {
     float t = uTime * uMotion;
@@ -108,10 +120,17 @@ export const orbVertex = /* glsl */ `
     vec3 col = uInk;
     float baseA;
     if (aLayer < 0.5) {
-      int ni = int(min(floor(aSeed.y * uCount), uCount - 1.0));
-      int pi = int(min(floor(aSeed.y * uPrevCount), uPrevCount - 1.0));
+      // The nucleus is inked like a split fountain: every ink on the plate
+      // gets its own latitude band, with a dithered seam into the next. It is
+      // printed with darken / lighten rather than multiply / screen (see
+      // main.js), so overlapping dots never compound into mud or glare; the
+      // bands keep each ink readable as a colour of its own.
+      float band = clamp(position.y / uNucleus * 0.5 + 0.5, 0.0, 1.0);
+      int ni = bandIndex(band, aSeed.y, uCount);
+      int pi = bandIndex(band, aSeed.y, uPrevCount);
       col = mix(uPrevPalette[pi], uPalette[ni], step(aSeed.z, uPaletteMix));
-      baseA = 0.3;
+      // No compounding here, so the gradient is drawn by alpha, not by stacking.
+      baseA = mix(1.0, 0.4, smoothstep(0.0, 1.0, length(position) / uNucleus));
     } else if (aLayer < 1.5) {
       baseA = 0.85;
     } else if (aLayer < 2.5) {
@@ -122,7 +141,10 @@ export const orbVertex = /* glsl */ `
 
     vColor = col;
     vSeed = aSeed.x;
-    vAlpha = baseA * (0.35 + 0.65 * depth) * e;
+    vAlpha = baseA * (0.35 + 0.65 * depth) * e * uFade * uWeight;
+    // Night: screened shell dots are eased off; the lightened core is lifted,
+    // since under lighten a pale ink only shows as bright as its strongest dot.
+    if (uNight > 0.5) vAlpha *= aLayer < 0.5 ? 1.45 : 0.9;
     float sz = uSize * (0.6 + 0.75 * depth) * (0.75 + 0.5 * aSeed.z);
     if (aLayer > 2.5) sz *= 0.85;
     gl_PointSize = sz * uDpr;
@@ -148,6 +170,9 @@ export const bridgeVertex = /* glsl */ `
   uniform float uReachB;
   uniform float uAlpha;
   uniform float uBend;
+  uniform float uPhase;
+  uniform float uWeight;
+  uniform float uNight;
 
   attribute float aT;
   attribute float aStrand;
@@ -165,7 +190,7 @@ export const bridgeVertex = /* glsl */ `
     // Strand A carries ink from A to B, strand B carries it back: an exchange.
     float dir = strandB ? -1.0 : 1.0;
     float flow = dust ? 0.02 : 0.05;
-    float t = fract(aT + dir * t0 * flow);
+    float t = fract(aT + uPhase * 0.1591549 + dir * t0 * flow);
 
     vec2 A = uA.xy;
     vec2 B = uB.xy;
@@ -187,7 +212,7 @@ export const bridgeVertex = /* glsl */ `
     float w = R * (0.05 + 0.36 * pinch) + 3.0;
 
     float turns = max(1.5, floor(L / 150.0) + 0.5);
-    float ang = t * turns * TAU - t0 * W * 48.0 + (strandB ? 3.14159265 : 0.0);
+    float ang = t * turns * TAU - t0 * W * 48.0 + uPhase + (strandB ? 3.14159265 : 0.0);
     float lateral = cos(ang) * w;
     float zz = sin(ang) * w;
     float g1 = (aSeed.x + aSeed.y - 1.0);
@@ -210,6 +235,8 @@ export const bridgeVertex = /* glsl */ `
     float mB = smoothstep(1.0 - uReachB, 1.0 - uReachB + 0.05, t);
     float m = max(mA, mB);
     float ends = smoothstep(0.0, 0.09, t) * smoothstep(1.0, 0.91, t);
+    // Two windows stacked on top of each other have nothing to bridge.
+    float apart = smoothstep(0.3, 0.9, length(uB.xy - uA.xy) / (uRA + uRB));
 
     vec3 col = strandB ? uInkB : uInkA;
     if (dust) col = aSeed.z > 0.5 ? uInkA : uInkB;
@@ -217,7 +244,7 @@ export const bridgeVertex = /* glsl */ `
     float baseA = dust ? 0.45 : 0.75;
     vColor = col;
     vSeed = aSeed.w;
-    vAlpha = baseA * (0.3 + 0.7 * depth) * m * ends * uAlpha;
+    vAlpha = baseA * (0.3 + 0.7 * depth) * m * ends * apart * uAlpha * uWeight * (uNight > 0.5 ? 0.85 : 1.0);
     gl_PointSize = uSize * (0.6 + 0.7 * depth) * (0.8 + 0.4 * aSeed.w) * uDpr;
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }
@@ -240,6 +267,8 @@ export const paperFragment = /* glsl */ `
   ${common}
   uniform vec3 uPaper;
   uniform vec4 uView;
+  uniform vec2 uSeed;
+  uniform float uNight;
   varying vec2 vWorld;
 
   float vnoise(vec2 p) {
@@ -254,14 +283,22 @@ export const paperFragment = /* glsl */ `
   }
 
   void main() {
-    vec2 p = vWorld;
+    // The plate seed moves the noise field, so every plate is cut from a
+    // different part of the same roll of paper.
+    vec2 p = vWorld + uSeed;
     float cloud = vnoise(p / 260.0) * 0.6 + vnoise(p / 90.0) * 0.4;
     float fibre = vnoise(vec2(p.x / 7.0 + p.y / 31.0, p.y / 140.0));
     float tooth = hash12(floor(p)) - 0.5;
-    vec3 col = uPaper * (1.0 - 0.045 * cloud - 0.008 * fibre) + tooth * 0.018;
-    vec2 uv = (p - uView.xy) / uView.zw;
+    vec3 col;
+    if (uNight > 0.5) {
+      // Dark card: fibres catch the light rather than shade it.
+      col = uPaper * (1.0 + 0.16 * cloud + 0.06 * fibre) + tooth * 0.012;
+    } else {
+      col = uPaper * (1.0 - 0.045 * cloud - 0.008 * fibre) + tooth * 0.018;
+    }
+    vec2 uv = (vWorld - uView.xy) / uView.zw;
     float v = length((uv - 0.5) * vec2(1.0, 0.85));
-    col *= mix(1.0, 0.93, smoothstep(0.35, 0.85, v));
+    col *= mix(1.0, uNight > 0.5 ? 0.86 : 0.93, smoothstep(0.35, 0.85, v));
     gl_FragColor = vec4(col, 1.0);
   }
 `;
